@@ -6,10 +6,10 @@ config :template_app, TemplateApp.Repo,
   username: System.get_env("DATABASE_USERNAME") || "postgres",
   password: System.get_env("DATABASE_PASSWORD") || "postgres",
   hostname: System.get_env("DATABASE_HOST") || "localhost",
-  database: System.get_env("DATABASE_NAME") || "database",
+  database: System.get_env("DATABASE_NAME") || "template_app_dev",
   port: String.to_integer(System.get_env("DATABASE_PORT") || "5432"),
   stacktrace: true,
-  show_sensitive_data_on_connection_error: true,
+  show_sensitive_data_on_connection_error: false,
   pool_size: String.to_integer(System.get_env("DATABASE_POOL_SIZE") || "10")
 
 # For development, we disable any cache and enable
@@ -22,6 +22,7 @@ config :template_app, TemplateAppWeb.Endpoint,
   # Binding to loopback ipv4 address prevents access from other machines.
   # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
   http: [ip: {127, 0, 0, 1}, port: String.to_integer(System.get_env("PORT") || "4000")],
+  http_options: [log_exceptions_with_status_codes: []],
   check_origin: false,
   code_reloader: true,
   debug_errors: true,
@@ -74,6 +75,7 @@ config :template_app, TemplateAppWeb.Endpoint,
 # Enable dev routes for dashboard and mailbox
 config :template_app,
   dev_routes: true,
+  allow_privileged_seeds: true,
   token_signing_secret:
     System.get_env("TOKEN_SIGNING_SECRET") || "jZNCXxZx2uWyAaKU6JLe937jroxossgL",
   ash_auth_signing_secret:

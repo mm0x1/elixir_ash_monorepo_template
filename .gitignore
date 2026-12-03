@@ -61,8 +61,14 @@ npm-debug.log
 
 # Env Vars (never commit secrets)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Claude Code machine-local settings
+.claude/settings.local.json
 
 # =============================================================================
 # IDE & Editor
@@ -109,3 +115,8 @@ lefthook-local.yml
 # AI workflow scratch (planning artifacts — not committed)
 # =============================================================================
 .ai/
+.goosehints
+
+# Local mise overrides
+mise.local.toml
+mise.local.lock

@@ -1,8 +1,13 @@
 <script lang="ts">
-	let {
-		message,
-		variant = 'error'
-	}: { message: string; variant?: 'error' | 'success' } = $props();
+	type FormAlertProps = {
+		readonly message: string;
+		readonly variant?: 'error' | 'success';
+		readonly id?: string;
+		readonly live?: 'polite' | 'assertive';
+	};
+
+	let { message, variant = 'error', id = 'form-alert', live }: FormAlertProps = $props();
+	let liveMode = $derived(live ?? (variant === 'error' ? 'assertive' : 'polite'));
 
 	const styles = {
 		error: 'bg-red-50 border border-red-200 text-red-700',
@@ -11,8 +16,11 @@
 </script>
 
 <div
+	{id}
 	class="{styles[variant]} px-4 py-3 rounded"
 	role={variant === 'error' ? 'alert' : 'status'}
+	aria-live={liveMode}
+	aria-atomic="true"
 >
 	{message}
 </div>

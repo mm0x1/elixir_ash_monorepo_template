@@ -13,7 +13,9 @@ defmodule TemplateApp.MixProject do
       usage_rules: usage_rules(),
       compilers: Mix.compilers(),
       listeners: [Phoenix.CodeReloader],
-      consolidate_protocols: Mix.env() != :dev
+      consolidate_protocols: Mix.env() != :dev,
+      # Endpoint force_ssl is intentionally selected from FORCE_SSL at runtime.
+      releases: [template_app: [validate_compile_env: false]]
     ]
   end
 
@@ -22,7 +24,13 @@ defmodule TemplateApp.MixProject do
   defp usage_rules do
     [
       file: "AGENTS.md",
-      usage_rules: [:usage_rules, :ash, ~r/^ash_/, :igniter]
+      usage_rules: [
+        :usage_rules,
+        {:ash, sub_rules: []},
+        {:ash, sub_rules: :all, main: false, link: :markdown},
+        {~r/^ash_/, link: :markdown},
+        :igniter
+      ]
     ]
   end
 
@@ -70,7 +78,7 @@ defmodule TemplateApp.MixProject do
       {:dns_cluster, "~> 0.3.1"},
       {:bandit, "~> 1.12"},
       {:argon2_elixir, "~> 4.1"},
-      {:tidewave, "~> 0.8", only: :dev},
+      {:tidewave, "~> 0.9", only: :dev},
       {:dialyxir, "~> 1.4", only: [:dev], runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.13", only: [:dev, :test], runtime: false},
@@ -92,12 +100,9 @@ defmodule TemplateApp.MixProject do
       setup: [
         "deps.get",
         "ash.setup",
-        "assets.setup",
-        "assets.build",
-        "run priv/repo/seeds.exs",
-        "cmd lefthook install"
+        &seed_privileged_accounts/1
       ],
-      "ecto.setup": ["ecto.create", "ecto.migrate", "run priv/repo/seeds.exs"],
+      "ecto.setup": ["ecto.create", "ecto.migrate", &seed_privileged_accounts/1],
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       "codegen.dev": ["ash.codegen --dev"],
       "codegen.dry": ["ash.codegen --dry-run"],
@@ -108,15 +113,13 @@ defmodule TemplateApp.MixProject do
       quality: [
         "format --check-formatted",
         "credo --strict",
-        "compile --warnings-as-errors",
-        "cmd --cd ../frontend npm run lint"
+        "compile --warnings-as-errors"
       ],
       "quality.fix": [
-        "format",
-        "cmd --cd ../frontend npm run lint:fix"
+        "format"
       ],
       "assets.setup": [
-        "cmd --cd ../frontend npm install"
+        "cmd --cd ../frontend npm ci"
       ],
       "assets.build": [
         "cmd --cd ../frontend npm run build"
@@ -126,5 +129,12 @@ defmodule TemplateApp.MixProject do
         "phx.digest"
       ]
     ]
+  end
+
+  defp seed_privileged_accounts(_args) do
+    # The script itself logs and refuses non-development execution. Keeping the
+    # call in the aliases makes production attempts observable instead of
+    # silently dropping the seed step.
+    Mix.Task.run("run", ["priv/repo/seeds.exs"])
   end
 end

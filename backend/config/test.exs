@@ -1,6 +1,9 @@
 import Config
 
 config :template_app,
+  dev_routes: false,
+  allow_privileged_seeds: false,
+  token_cleanup_enabled: false,
   token_signing_secret: "l8smtRvlNLSrp7Gwdu+3kn/uAIhHEjNY",
   ash_auth_signing_secret: "x7mQpRvKt9nWfYc3bJ5hLe8gAi2dUo4s"
 
@@ -25,6 +28,9 @@ config :template_app, TemplateAppWeb.Endpoint,
   http: [ip: {127, 0, 0, 1}, port: 4002],
   secret_key_base: "arbu7Dx9F1/9SZgeFz7ts9Clpu8OZpLAysK2Jy2GoHqipfJKi04GQS/2PH36Lt16",
   server: false
+
+config :cors_plug,
+  origin: ["http://localhost:5173", "http://127.0.0.1:5173"]
 
 # Print only warnings and errors during test
 config :logger, level: :warning

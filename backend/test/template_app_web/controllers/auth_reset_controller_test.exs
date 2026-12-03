@@ -1,7 +1,6 @@
 defmodule TemplateAppWeb.AuthResetControllerTest do
   @moduledoc """
-  Functional coverage for the unauthenticated password-reset flow added in
-  Phase 5: `POST /auth/request-reset` and `POST /auth/reset-password`.
+  Functional coverage for the pre-issued recovery-code password-reset flow.
 
   Exercises the real controllers and real Ash actions against the sandbox DB.
   """
@@ -11,56 +10,23 @@ defmodule TemplateAppWeb.AuthResetControllerTest do
   # chain. Shared sandbox mode lets those processes see the test's data.
   use TemplateAppWeb.ConnCase, async: false
 
+  import Ecto.Query
   import TemplateApp.UserFixtures
 
   alias TemplateApp.Accounts
+  alias TemplateApp.Accounts.RefreshSessions
+  alias TemplateApp.Accounts.Resources.RefreshToken
 
-  # ---------------------------------------------------------------------------
-  # POST /auth/request-reset
-  # ---------------------------------------------------------------------------
+  defp create_refresh_token(user) do
+    {:ok, refresh_secret} = RefreshSessions.issue(user, "test-device")
+    secret_hash = :crypto.hash(:sha256, refresh_secret)
+    token = TemplateApp.Repo.one!(from(t in RefreshToken, where: t.secret_hash == ^secret_hash))
 
-  describe "POST /auth/request-reset" do
-    test "returns plaintext recovery_codes for a known username", %{conn: conn} do
-      create_user(%{username: "resetme"})
+    %{id: token.id, secret: refresh_secret}
+  end
 
-      conn = post(conn, ~p"/auth/request-reset", %{username: "resetme"})
-
-      assert %{"recovery_codes" => codes} = json_response(conn, 200)
-      assert is_list(codes)
-      assert codes != []
-      assert Enum.all?(codes, &is_binary/1)
-    end
-
-    test "returns fake recovery codes for an unknown username (anti-enumeration)", %{conn: conn} do
-      conn = post(conn, ~p"/auth/request-reset", %{username: "ghost"})
-
-      assert %{"recovery_codes" => codes} = json_response(conn, 200)
-      assert is_list(codes)
-      assert length(codes) == TemplateApp.Config.recovery_code_count()
-      assert Enum.all?(codes, &is_binary/1)
-    end
-
-    test "returns 400 when username is missing", %{conn: conn} do
-      conn = post(conn, ~p"/auth/request-reset", %{})
-
-      assert %{"error" => "bad_request"} = json_response(conn, 400)
-    end
-
-    test "persists only Argon2 hashes, never the plaintext codes", %{conn: conn} do
-      create_user(%{username: "hashcheck"})
-
-      conn = post(conn, ~p"/auth/request-reset", %{username: "hashcheck"})
-      assert %{"recovery_codes" => plain_codes} = json_response(conn, 200)
-
-      {:ok, user} = Accounts.get_by_username("hashcheck")
-
-      # Every stored code is an Argon2 hash, and no plaintext code is persisted.
-      assert Enum.all?(user.recovery_codes, &String.starts_with?(&1, "$argon2id$"))
-
-      for plain <- plain_codes do
-        refute plain in user.recovery_codes
-      end
-    end
+  defp with_refresh_cookie(refresh_secret) do
+    Plug.Test.put_req_cookie(build_conn(), "_template_app_refresh", refresh_secret)
   end
 
   # ---------------------------------------------------------------------------
@@ -72,32 +38,69 @@ defmodule TemplateAppWeb.AuthResetControllerTest do
       {_user, [code | _]} = create_user_with_recovery_codes(%{username: "switcher"})
 
       reset_conn =
-        post(conn, ~p"/auth/reset-password", %{
+        json_post(conn, ~p"/auth/reset-password", %{
           username: "switcher",
           recovery_code: code,
           new_password: "brandnewpassword"
         })
 
       assert %{"message" => _} = json_response(reset_conn, 200)
+      assert get_resp_header(reset_conn, "cache-control") == ["no-store"]
 
       # New password now authenticates.
       new_login =
-        post(build_conn(), ~p"/auth/login", %{username: "switcher", password: "brandnewpassword"})
+        json_post(build_conn(), ~p"/auth/login", %{
+          username: "switcher",
+          password: "brandnewpassword"
+        })
 
       assert %{"access_token" => _} = json_response(new_login, 200)
 
       # Old password no longer works.
       old_login =
-        post(build_conn(), ~p"/auth/login", %{username: "switcher", password: "password123"})
+        json_post(build_conn(), ~p"/auth/login", %{
+          username: "switcher",
+          password: "password123"
+        })
 
       assert %{"error" => "invalid_credentials"} = json_response(old_login, 401)
+    end
+
+    test "invalidates the access token and refresh sessions created before reset", %{
+      conn: conn
+    } do
+      {user, [code | _]} = create_user_with_recovery_codes(%{username: "sessionreset"})
+      access_token = access_token_for(user)
+      refresh_token = create_refresh_token(user)
+
+      reset_conn =
+        json_post(conn, ~p"/auth/reset-password", %{
+          username: "sessionreset",
+          recovery_code: code,
+          new_password: "brandnewpassword"
+        })
+
+      assert %{"message" => _} = json_response(reset_conn, 200)
+
+      me_conn =
+        build_conn()
+        |> put_req_header("authorization", "Bearer #{access_token}")
+        |> get(~p"/auth/me")
+
+      assert %{"error" => "unauthorized"} = json_response(me_conn, 401)
+
+      refresh_conn = post(with_refresh_cookie(refresh_token.secret), ~p"/auth/refresh")
+      assert %{"error" => "invalid_refresh_token"} = json_response(refresh_conn, 401)
+
+      {:ok, updated_user} = Accounts.get_user_by_id(user.id)
+      assert updated_user.token_version == user.token_version + 1
     end
 
     test "returns 422 when a code is reused", %{conn: conn} do
       {_user, [code | _]} = create_user_with_recovery_codes(%{username: "reuser"})
 
       first =
-        post(conn, ~p"/auth/reset-password", %{
+        json_post(conn, ~p"/auth/reset-password", %{
           username: "reuser",
           recovery_code: code,
           new_password: "firstnewpassword"
@@ -106,13 +109,14 @@ defmodule TemplateAppWeb.AuthResetControllerTest do
       assert json_response(first, 200)
 
       second =
-        post(build_conn(), ~p"/auth/reset-password", %{
+        json_post(build_conn(), ~p"/auth/reset-password", %{
           username: "reuser",
           recovery_code: code,
           new_password: "secondnewpassword"
         })
 
-      assert %{"error" => "validation_error"} = json_response(second, 422)
+      assert %{"error" => "validation_error", "message" => "Invalid recovery code"} =
+               json_response(second, 422)
     end
 
     test "returns 422 when the recovery-code batch has expired", %{conn: conn} do
@@ -120,20 +124,35 @@ defmodule TemplateAppWeb.AuthResetControllerTest do
       expire_recovery_codes(user)
 
       conn =
-        post(conn, ~p"/auth/reset-password", %{
+        json_post(conn, ~p"/auth/reset-password", %{
           username: "expired",
           recovery_code: code,
           new_password: "newpassword123"
         })
 
-      assert %{"error" => "validation_error"} = json_response(conn, 422)
+      assert %{"error" => "validation_error", "message" => "Invalid recovery code"} =
+               json_response(conn, 422)
+    end
+
+    test "returns a generic error for an anonymous username", %{conn: conn} do
+      user = create_anonymous()
+
+      conn =
+        json_post(conn, ~p"/auth/reset-password", %{
+          username: to_string(user.username),
+          recovery_code: "ABC123",
+          new_password: "newpassword123"
+        })
+
+      assert %{"error" => "validation_error", "message" => "Invalid recovery code"} =
+               json_response(conn, 422)
     end
 
     test "returns generic validation error for an unknown username (anti-enumeration)", %{
       conn: conn
     } do
       conn =
-        post(conn, ~p"/auth/reset-password", %{
+        json_post(conn, ~p"/auth/reset-password", %{
           username: "ghost",
           recovery_code: "ABC123",
           new_password: "newpassword123"
@@ -144,7 +163,7 @@ defmodule TemplateAppWeb.AuthResetControllerTest do
     end
 
     test "returns 400 when params are missing", %{conn: conn} do
-      conn = post(conn, ~p"/auth/reset-password", %{username: "incomplete"})
+      conn = json_post(conn, ~p"/auth/reset-password", %{username: "incomplete"})
 
       assert %{"error" => "bad_request"} = json_response(conn, 400)
     end

@@ -10,6 +10,7 @@ import Config
 # esbuild configuration removed - using Vite from frontend/ folder instead
 
 config :ash,
+  default_string_length_count: :codepoints,
   allow_forbidden_field_for_relationships_by_default?: true,
   include_embedded_source_by_default?: false,
   show_keysets_for_all_actions?: false,
@@ -18,7 +19,6 @@ config :ash,
   keep_read_action_loads_when_loading?: false,
   default_actions_require_atomic?: true,
   read_action_after_action_hooks_in_order?: true,
-  default_string_length_count: :codepoints,
   bulk_actions_default_to_errors?: true
 
 config :spark,
@@ -65,6 +65,10 @@ config :template_app,
     TemplateApp.Accounts
   ]
 
+# SQL query logs include bound values; keep credentials and hashes out of logs.
+config :template_app, TemplateApp.Repo, log: false
+config :template_app, trusted_proxy_ips: []
+
 # Configures the endpoint
 config :template_app, TemplateAppWeb.Endpoint,
   url: [host: "localhost"],
@@ -107,7 +111,9 @@ config :logger, :default_formatter,
     :action,
     :action_type,
     :kind,
-    :reason,
+    :error_category,
+    :token_count,
+    :refresh_session_count,
 
     # Error tracking & correlation
     :error,
@@ -130,6 +136,44 @@ config :logger, :default_formatter,
 
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
+
+config :phoenix, :filter_parameters, [
+  "password",
+  "Password",
+  "PASSWORD",
+  "password_confirmation",
+  "Password_Confirmation",
+  "PASSWORD_CONFIRMATION",
+  "new_password",
+  "New_Password",
+  "NEW_PASSWORD",
+  "recovery_code",
+  "Recovery_Code",
+  "RECOVERY_CODE",
+  "recovery_codes",
+  "Recovery_Codes",
+  "RECOVERY_CODES",
+  "hashed_password",
+  "Hashed_Password",
+  "HASHED_PASSWORD",
+  "token",
+  "Token",
+  "TOKEN",
+  "access_token",
+  "Access_Token",
+  "ACCESS_TOKEN",
+  "refresh_token",
+  "Refresh_Token",
+  "REFRESH_TOKEN",
+  "authorization",
+  "Authorization",
+  "cookie",
+  "Cookie",
+  "COOKIE",
+  "secret",
+  "Secret",
+  "SECRET"
+]
 
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.

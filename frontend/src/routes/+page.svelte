@@ -3,6 +3,10 @@
 	import { resolve } from '$app/paths';
 </script>
 
+<svelte:head>
+	<title>Template App</title>
+</svelte:head>
+
 <div class="min-h-screen bg-gray-50">
 	<div class="max-w-4xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
 		<div class="text-center">
@@ -41,7 +45,9 @@
 					</div>
 				</div>
 			{:else}
-				<p class="text-xl text-gray-600 mb-8">Please sign in or create an account to get started.</p>
+				<p class="text-xl text-gray-600 mb-8">
+					Please sign in or create an account to get started.
+				</p>
 
 				<div class="flex flex-wrap justify-center gap-4">
 					<a

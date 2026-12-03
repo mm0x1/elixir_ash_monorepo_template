@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { currentUser } from '$lib/features/accounts';
 	import { convertToRegistered, ApiError } from '$lib/features/accounts';
+	import { getSessionGeneration, isCurrentSession } from '$lib/features/accounts';
 	import { notifications } from '$lib/shared/stores';
 	import FormAlert from '$lib/shared/components/FormAlert.svelte';
 	import ButtonSpinner from '$lib/shared/components/ButtonSpinner.svelte';
@@ -38,16 +39,21 @@
 		}
 
 		loading = true;
+		const generation = getSessionGeneration();
+		const userId = $currentUser.id;
 
 		try {
 			const updatedUser = await convertToRegistered(
-				$currentUser.id,
+				userId,
 				username,
 				password,
 				passwordConfirmation
 			);
+			if (!isCurrentSession(generation, userId)) return;
 			currentUser.set(updatedUser);
-			notifications.success('Account converted successfully! You can now log in with your password.');
+			notifications.success(
+				'Account converted successfully! You can now log in with your password.'
+			);
 			goto(resolve('/profile'));
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Something went wrong';
@@ -57,14 +63,15 @@
 	}
 </script>
 
+<svelte:head>
+	<title>Convert account | Template App</title>
+</svelte:head>
+
 {#if $currentUser?.isGuest}
 	<div class="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
 		<div class="max-w-md mx-auto">
 			<div class="mb-6">
-				<a
-					href={resolve('/profile')}
-					class="text-blue-600 hover:text-blue-500 text-sm font-medium"
-				>
+				<a href={resolve('/profile')} class="text-blue-600 hover:text-blue-500 text-sm font-medium">
 					Back to Profile
 				</a>
 			</div>
@@ -78,7 +85,7 @@
 
 				<form onsubmit={handleSubmit} class="space-y-6">
 					{#if error}
-						<FormAlert message={error} />
+						<FormAlert id="convert-form-error" message={error} />
 					{/if}
 
 					<div>
@@ -89,11 +96,22 @@
 							type="text"
 							autocomplete="username"
 							required
+							minlength="3"
+							maxlength="30"
+							pattern="[A-Za-z0-9_]+"
+							title="Use 3 to 30 letters, numbers, or underscores"
+							aria-describedby={error
+								? 'convert-username-hint convert-form-error'
+								: 'convert-username-hint'}
+							aria-invalid={error ? 'true' : undefined}
 							bind:value={username}
 							disabled={loading}
 							class={inputClass}
 							placeholder="Choose a username"
 						/>
+						<p id="convert-username-hint" class="mt-1 text-xs text-gray-600">
+							Use 3 to 30 letters, numbers, or underscores.
+						</p>
 					</div>
 
 					<div>
@@ -104,11 +122,20 @@
 							type="password"
 							autocomplete="new-password"
 							required
+							minlength="8"
+							maxlength="128"
+							aria-describedby={error
+								? 'convert-password-hint convert-form-error'
+								: 'convert-password-hint'}
+							aria-invalid={error ? 'true' : undefined}
 							bind:value={password}
 							disabled={loading}
 							class={inputClass}
 							placeholder="Create a password"
 						/>
+						<p id="convert-password-hint" class="mt-1 text-xs text-gray-600">
+							Use 8 to 128 characters.
+						</p>
 					</div>
 
 					<div>
@@ -121,6 +148,12 @@
 							type="password"
 							autocomplete="new-password"
 							required
+							minlength="8"
+							maxlength="128"
+							aria-describedby={error
+								? 'convert-password-hint convert-form-error'
+								: 'convert-password-hint'}
+							aria-invalid={error ? 'true' : undefined}
 							bind:value={passwordConfirmation}
 							disabled={loading}
 							class={inputClass}

@@ -8,7 +8,17 @@ defmodule TemplateApp.Accounts.Resources.User do
     domain: TemplateApp.Accounts,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [AshAuthentication, AshPhoenix]
+    extensions: [AshAdmin.Resource, AshAuthentication, AshPhoenix]
+
+  admin do
+    # The local admin surface is intentionally read-only. Passwords, recovery
+    # codes, sessions, and role changes stay outside this browser UI.
+    read_actions [:read]
+    generic_actions []
+    create_actions []
+    update_actions []
+    destroy_actions []
+  end
 
   alias TemplateApp.Accounts.Changes.{
     ConvertToRegistered,
@@ -20,6 +30,8 @@ defmodule TemplateApp.Accounts.Resources.User do
 
   alias TemplateApp.Accounts.Validations.{
     UsernameChangeRateLimit,
+    ValidateUsername,
+    ValidatePasswordPolicy,
     ValidateRecoveryCode
   }
 
@@ -51,6 +63,16 @@ defmodule TemplateApp.Accounts.Resources.User do
   postgres do
     table "users"
     repo TemplateApp.Repo
+
+    check_constraints do
+      check_constraint :role, "users_role_is_valid",
+        check: "role IN ('user', 'admin', 'superadmin')",
+        message: "is invalid"
+
+      check_constraint :token_version, "users_token_version_positive",
+        check: "token_version > 0",
+        message: "must be positive"
+    end
   end
 
   actions do
@@ -74,7 +96,6 @@ defmodule TemplateApp.Accounts.Resources.User do
 
       argument :password, :string,
         allow_nil?: false,
-        constraints: [min_length: 8],
         sensitive?: true
 
       argument :password_confirmation, :string, allow_nil?: false, sensitive?: true
@@ -84,6 +105,8 @@ defmodule TemplateApp.Accounts.Resources.User do
       change AshAuthentication.GenerateTokenChange
 
       validate AshAuthentication.Strategy.Password.PasswordConfirmationValidation
+      validate {ValidatePasswordPolicy, [argument: :password]}
+      validate {ValidateUsername, [argument: :username]}
 
       metadata :token, :string, allow_nil?: false
     end
@@ -107,29 +130,18 @@ defmodule TemplateApp.Accounts.Resources.User do
       metadata :plain_recovery_codes, {:array, :string}, allow_nil?: false
     end
 
-    # Unauthenticated: a logged-out user requests a password reset by username.
-    # Reuses the recovery-code batch as the reset mechanism; the plaintext codes
-    # are returned once via metadata and only their Argon2 hashes are persisted.
-    update :request_password_reset do
-      require_atomic? false
-      accept []
-
-      validate attribute_does_not_equal(:is_anonymous, true) do
-        message "anonymous users cannot reset password"
-      end
-
-      change GenerateRecoveryCodes
-
-      metadata :plain_recovery_codes, {:array, :string}, allow_nil?: false
-    end
-
     update :reset_password_with_recovery_code do
+      # The domain interface wraps this action in Ash.transact/3. The explicit
+      # transaction setting keeps the lock and all session revocations together.
+      transaction? true
       require_atomic? false
 
       argument :recovery_code, :string, allow_nil?: false, sensitive?: true
       argument :new_password, :string, allow_nil?: false, sensitive?: true
 
       validate ValidateRecoveryCode
+      validate {ValidatePasswordPolicy, [argument: :new_password]}
+      change get_and_lock_for_update()
       change ConsumeRecoveryCodeAndResetPassword
     end
 
@@ -140,7 +152,6 @@ defmodule TemplateApp.Accounts.Resources.User do
 
       argument :password, :string,
         allow_nil?: false,
-        constraints: [min_length: 8],
         sensitive?: true
 
       argument :password_confirmation, :string, allow_nil?: false, sensitive?: true
@@ -149,20 +160,19 @@ defmodule TemplateApp.Accounts.Resources.User do
         message "only anonymous users can convert to registered"
       end
 
+      validate {ValidateUsername, [argument: :username]}
+      validate {ValidatePasswordPolicy, [argument: :password]}
       change ConvertToRegistered
     end
 
     update :change_username do
+      transaction? true
       require_atomic? false
       accept [:username]
 
-      validate present(:username)
-
-      validate match(:username, ~r/^[a-zA-Z0-9_]{3,30}$/) do
-        message "must be 3-30 characters, letters, numbers, underscore only"
-      end
-
+      validate {ValidateUsername, [attribute: :username]}
       validate UsernameChangeRateLimit
+      change get_and_lock_for_update()
       change SetUsernameLastChanged
     end
 
@@ -181,7 +191,6 @@ defmodule TemplateApp.Accounts.Resources.User do
     policy action_type(:read), authorize_if: always()
     policy action(:register_with_password), authorize_if: always()
     policy action(:create_anonymous), authorize_if: always()
-    policy action(:request_password_reset), authorize_if: always()
     policy action(:reset_password_with_recovery_code), authorize_if: always()
 
     policy action([
