@@ -192,8 +192,8 @@ jobs:
       - name: Validate Compose and Mise task registration
         run: |
           docker compose -f docker-compose.db.yml config --quiet
-          mise tasks | rg -q '^tilt[[:space:]]'
-          mise tasks | rg -q '^tilt:validate[[:space:]]'
+          mise tasks | grep -Eq '^tilt[[:space:]]'
+          mise tasks | grep -Eq '^tilt:validate[[:space:]]'
 
       - name: Run Tilt CI and inspect resources
         run: |
@@ -225,7 +225,7 @@ jobs:
 
           for _ in {1..90}; do
             if mise exec "tilt@${TILT_VERSION}" -- tilt get uiresources -o name >"$resources" 2>/dev/null; then
-              if rg -q 'database|hooks|backend|frontend' "$resources"; then
+              if grep -Eq 'database|hooks|backend|frontend' "$resources"; then
                 break
               fi
             fi
@@ -233,7 +233,7 @@ jobs:
           done
 
           for resource in database hooks backend frontend; do
-            rg -q "$resource" "$resources" || {
+            grep -Eq "$resource" "$resources" || {
               printf 'Tilt resource was not discovered: %s\n' "$resource" >&2
               exit 1
             }
