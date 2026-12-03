@@ -11,6 +11,16 @@ defmodule TemplateAppWeb.Endpoint do
     same_site: "Lax"
   ]
 
+  # Phoenix's own `force_ssl` option is fixed at compile time, so a release cannot
+  # set it from the environment. This reads `FORCE_SSL` (see runtime.exs) instead.
+  # The app sits behind a TLS-terminating proxy, hence `x-forwarded-proto`.
+  @ssl_options Plug.SSL.init(
+                 rewrite_on: [:x_forwarded_proto],
+                 host: {__MODULE__, :host, []}
+               )
+
+  plug :force_ssl
+
   socket "/live", Phoenix.LiveView.Socket,
     websocket: [connect_info: [session: @session_options]],
     longpoll: [connect_info: [session: @session_options]]
@@ -60,6 +70,14 @@ defmodule TemplateAppWeb.Endpoint do
   plug :put_security_headers
 
   plug TemplateAppWeb.Router
+
+  defp force_ssl(conn, _) do
+    if Application.get_env(:template_app, :force_ssl, false) do
+      Plug.SSL.call(conn, @ssl_options)
+    else
+      conn
+    end
+  end
 
   # Security headers function
   defp put_security_headers(conn, _) do

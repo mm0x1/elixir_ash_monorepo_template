@@ -74,8 +74,9 @@ if config_env() == :prod do
       ip: {0, 0, 0, 0, 0, 0, 0, 0},
       port: port
     ],
-    secret_key_base: secret_key_base,
-    force_ssl: force_ssl
+    secret_key_base: secret_key_base
+
+  config :template_app, force_ssl: force_ssl
 
   config :template_app,
     token_signing_secret:
