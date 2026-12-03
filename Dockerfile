@@ -1,5 +1,5 @@
 # Stage 1: Build the Elixir release
-FROM hexpm/elixir:1.20.2-erlang-29.0.4-debian-bookworm-20250428 AS builder
+FROM hexpm/elixir:1.20.2-erlang-29.0.4-debian-trixie-20260713 AS builder
 
 RUN apt-get update -y && apt-get install -y build-essential git && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
@@ -23,7 +23,7 @@ RUN mix compile
 RUN mix release
 
 # Stage 2: Build the frontend
-FROM node:22-bookworm-slim AS frontend
+FROM node:22-trixie-slim AS frontend
 
 WORKDIR /app
 
@@ -34,10 +34,10 @@ COPY frontend/ ./
 RUN npm run build
 
 # Stage 3: Production runner
-FROM debian:bookworm-slim AS runner
+FROM debian:trixie-slim AS runner
 
 RUN apt-get update -y && \
-    apt-get install -y libstdc++6 openssl libncurses5 locales ca-certificates && \
+    apt-get install -y libstdc++6 openssl libncurses6 locales ca-certificates && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
 RUN sed -i '/en_US.UTF-8/s/^# //g' /etc/locale.gen && locale-gen
